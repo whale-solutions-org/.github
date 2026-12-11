@@ -1,0 +1,6 @@
+{
+  "name": "CI self-hosted (whale)",
+  "description": "CI de whale-solutions-org en el pool self-hosted (labels por variable de org CI_RUNNER_LABELS). Trigger pull_request a main, permisos de solo lectura, job guard contra pushes directos a main.",
+  "iconName": "check-circle",
+  "categories": ["continuous integration"]
+}

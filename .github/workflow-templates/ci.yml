@@ -1,0 +1,88 @@
+name: CI
+
+# Template de CI de whale-solutions-org — el camino correcto desde el minuto cero.
+#
+# Regla de la org: TODO job corre en el pool self-hosted de Whale. Los labels NO
+# se escriben literales: vienen de la variable de organización CI_RUNNER_LABELS
+# (visibility=all), así el mismo archivo sirve en los 4 runners del pool y
+# cambiar de runner es cambiar una variable, no 20 workflows.
+#
+#   runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}   OK
+#   runs-on: ubuntu-latest                            DRIFT (consume cuota hosted,
+#                                                     que hoy está agotada)
+#
+# Excepción única: un job que necesite daemon Docker usa
+# `fromJSON(vars.CI_RUNNER_LABELS_HOSTED)` (hoy solo docker/docker-api de
+# whale-agents). Nada más corre hosted.
+
+on:
+  pull_request:
+    branches: [main]
+
+# Mínimo privilegio: el CI lee el repo, no escribe nada.
+permissions:
+  contents: read
+
+jobs:
+  # Reemplazo del ruleset "no push directo a main" (en plan Free los rulesets de
+  # privados no existen). Falla si el commit que dispara un push a main no viene
+  # de un PR mergeado. En este template el trigger es pull_request, así que el
+  # guard no hace nada; queda listo para el repo que además despliega por push:
+  # agregale `push: branches: [main]` al bloque `on:` y el job ya lo cubre.
+  guard:
+    name: Guard (PR mergeada)
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: El commit tiene que venir de un PR mergeado
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          code=$(curl -sS -o /tmp/pulls.json -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls")
+          if [ "$code" != "200" ]; then
+            echo "::error::No pude consultar los PRs del commit (HTTP $code)."
+            exit 1
+          fi
+          n=$(jq '[.[] | select(.merged_at != null)] | length' /tmp/pulls.json)
+          if [ "$n" -eq 0 ]; then
+            echo "::error::Push directo a ${GITHUB_REF_NAME}: el commit ${GITHUB_SHA:0:7} no viene de un PR mergeado."
+            echo "Si es una emergencia, hacelo con ALLOW_MAIN_PUSH=1 y dejá constancia."
+            exit 1
+          fi
+          echo "OK: el commit viene de $n PR(s) mergeado(s)."
+      - name: Sin push - no aplica
+        if: github.event_name != 'push'
+        run: |
+          echo "${{ github.event_name }}: el guard solo aplica a pushes a main."
+
+  ci:
+    name: CI
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ---- Reemplazá estos pasos por los del repo ----
+      # El runner ya trae: git, curl, jq, node 24 + npm, python3, openssh-client,
+      # rsync (imagen whale-ci-runner). Para otras versiones usá setup-node /
+      # setup-python: el pool es arm64 y esos actions sí tienen builds arm64.
+      - name: Toolchain del runner
+        run: |
+          set -euo pipefail
+          node --version || true
+          python3 --version
+          git --version
+
+      - name: Lint / test / build del repo
+        run: |
+          set -euo pipefail
+          echo "Reemplazá este paso por el lint/test/build real del repo."
+          # npm ci && npm run lint && npm test
+          # python -m pytest
